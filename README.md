@@ -2,28 +2,43 @@
 
 Unified Project & Time Management Application - combining project management with time tracking and billing capabilities.
 
+## Screenshots
+
+### Dashboard
+Modern dashboard with key metrics, recent activity, and quick actions.
+
+### Time Tracking
+Log time against projects and tasks with billable tracking and weekly timesheets.
+
+### Admin Panel
+User management, rate configuration, and company settings.
+
 ## Features
 
 ### Project Management
 - **Projects**: Full lifecycle management with budget tracking, milestones, and team assignments
-- **Tasks**: Kanban board view, subtasks, dependencies, checklists, tags, and watchers
+- **Tasks**: List view with filtering, subtasks, dependencies, checklists, tags, and watchers
 - **Comments & Files**: Task discussions and file attachments
+- **Activity Tracking**: Audit logs for all project changes
 
 ### Time Tracking
 - **Time Entries**: Log hours against projects and tasks with billable/non-billable tracking
 - **Timesheets**: Weekly approval workflow (draft → submitted → approved/rejected)
 - **Billing Rates**: Flexible rate hierarchy (employee-project → project → employee → company default)
+- **Rate Snapshotting**: Historical rates preserved on time entries
 
 ### Reporting & Analytics
-- Time by project/user reports
+- Time by project/user reports with charts
 - Billable vs non-billable summary
 - Approval metrics and trends
-- Dashboard with key metrics
+- Interactive dashboard with key metrics
+- Date range filtering
 
 ### Administration
-- User management with roles (Employee, Manager, Admin)
-- Rate configuration
-- Company settings (timezone, week start, overtime rules)
+- **User Management**: Create users, assign roles, set managers, activate/deactivate
+- **Rate Configuration**: Company default, employee default, project default, employee-project rates
+- **Company Settings**: Timezone, week start day, overtime rules, approval requirements
+- **Notifications**: In-app notification system with mark as read
 
 ## Tech Stack
 
