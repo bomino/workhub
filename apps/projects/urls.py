@@ -7,6 +7,10 @@ from .views import ProjectViewSet, MilestoneViewSet
 router = DefaultRouter()
 router.register('', ProjectViewSet, basename='project')
 
+projects_router = routers.NestedDefaultRouter(router, '', lookup='project')
+projects_router.register('milestones', MilestoneViewSet, basename='project-milestones')
+
 urlpatterns = [
     path('', include(router.urls)),
+    path('', include(projects_router.urls)),
 ]

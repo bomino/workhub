@@ -63,7 +63,9 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        queryset = Task.objects.select_related('project', 'assignee', 'reporter', 'parent_task', 'milestone')
+        queryset = Task.objects.select_related(
+            'project', 'assignee', 'reporter', 'parent_task', 'milestone'
+        ).filter(project__deleted_at__isnull=True)
 
         if not user.company:
             return queryset.none()

@@ -31,6 +31,7 @@ class Task(SoftDeleteModel):
         EPIC = 'epic', 'Epic'
 
     class Status(models.TextChoices):
+        BACKLOG = 'backlog', 'Backlog'
         TODO = 'todo', 'To Do'
         IN_PROGRESS = 'in_progress', 'In Progress'
         IN_REVIEW = 'in_review', 'In Review'

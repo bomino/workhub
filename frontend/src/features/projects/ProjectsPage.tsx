@@ -10,7 +10,6 @@ import { Progress } from "@/components/ui/progress";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -23,6 +22,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,8 +48,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Separator } from "@/components/ui/separator";
+import { DatePicker } from "@/components/ui/date-picker";
 import { apiClient, ApiResponse, PaginatedResponse } from "@/lib/api-client";
-import { formatDate } from "@/lib/utils";
+import { formatDate, toApiDate, parseApiDate } from "@/lib/utils";
+
+interface User {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+}
 
 interface Project {
   id: string;
@@ -67,6 +85,9 @@ interface CreateProjectData {
   status: string;
   priority: string;
   visibility: string;
+  start_date: string;
+  end_date: string;
+  owner_id: string;
 }
 
 const statusColors: Record<string, "default" | "secondary" | "destructive" | "success" | "warning"> = {
@@ -96,10 +117,24 @@ function ProjectsSkeleton() {
   );
 }
 
+interface EditProjectData {
+  name: string;
+  description: string;
+  status: string;
+  priority: string;
+  visibility: string;
+  start_date: string;
+  end_date: string;
+  owner_id: string;
+}
+
 export default function ProjectsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [formData, setFormData] = useState<CreateProjectData>({
     name: "",
     key: "",
@@ -107,6 +142,19 @@ export default function ProjectsPage() {
     status: "planning",
     priority: "medium",
     visibility: "team",
+    start_date: "",
+    end_date: "",
+    owner_id: "",
+  });
+  const [editFormData, setEditFormData] = useState<EditProjectData>({
+    name: "",
+    description: "",
+    status: "planning",
+    priority: "medium",
+    visibility: "team",
+    start_date: "",
+    end_date: "",
+    owner_id: "",
   });
 
   const { data: projects, isLoading } = useQuery({
@@ -115,17 +163,42 @@ export default function ProjectsPage() {
       const params: Record<string, string> = {};
       if (search) params.search = search;
       const response = await apiClient.get<
-        ApiResponse<PaginatedResponse<Project>>
+        ApiResponse<PaginatedResponse<Project> | Project[]>
       >("/projects/", { params });
-      return response.data.data.results;
+      const data = response.data.data;
+      return Array.isArray(data) ? data : data.results;
+    },
+  });
+
+  const { data: users } = useQuery({
+    queryKey: ["users"],
+    queryFn: async () => {
+      const response = await apiClient.get<
+        ApiResponse<PaginatedResponse<User> | User[]>
+      >("/users/", { params: { limit: 100 } });
+      const data = response.data.data;
+      return Array.isArray(data) ? data : data.results;
     },
   });
 
   const createMutation = useMutation({
     mutationFn: async (data: CreateProjectData) => {
+      const submitData: Record<string, unknown> = {
+        name: data.name,
+        key: data.key,
+        description: data.description,
+        status: data.status,
+        priority: data.priority,
+        visibility: data.visibility,
+        start_date: data.start_date || null,
+        end_date: data.end_date || null,
+      };
+      if (data.owner_id) {
+        submitData.owner_id = parseInt(data.owner_id);
+      }
       const response = await apiClient.post<ApiResponse<Project>>(
         "/projects/",
-        data
+        submitData
       );
       return response.data.data;
     },
@@ -139,17 +212,101 @@ export default function ProjectsPage() {
         status: "planning",
         priority: "medium",
         visibility: "team",
+        start_date: "",
+        end_date: "",
+        owner_id: "",
       });
       toast.success("Project created successfully");
     },
-    onError: () => {
+    onError: (error) => {
+      console.error("Create project error:", error);
       toast.error("Failed to create project");
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async (data: EditProjectData) => {
+      if (!selectedProject) throw new Error("No project selected");
+      const submitData: Record<string, unknown> = {
+        name: data.name,
+        description: data.description,
+        status: data.status,
+        priority: data.priority,
+        visibility: data.visibility,
+        start_date: data.start_date || null,
+        end_date: data.end_date || null,
+      };
+      if (data.owner_id) {
+        submitData.owner_id = parseInt(data.owner_id);
+      }
+      const response = await apiClient.patch<ApiResponse<Project>>(
+        `/projects/${selectedProject.id}/`,
+        submitData
+      );
+      return response.data.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+      setIsEditOpen(false);
+      setSelectedProject(null);
+      toast.success("Project updated successfully");
+    },
+    onError: (error) => {
+      console.error("Update project error:", error);
+      toast.error("Failed to update project");
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (projectId: string) => {
+      await apiClient.delete(`/projects/${projectId}/`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+      setIsDeleteOpen(false);
+      setSelectedProject(null);
+      toast.success("Project deleted successfully");
+    },
+    onError: (error) => {
+      console.error("Delete project error:", error);
+      toast.error("Failed to delete project");
     },
   });
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     createMutation.mutate(formData);
+  };
+
+  const handleOpenEdit = (project: Project) => {
+    setSelectedProject(project);
+    setEditFormData({
+      name: project.name,
+      description: project.description || "",
+      status: project.status,
+      priority: project.priority,
+      visibility: project.visibility,
+      start_date: project.start_date || "",
+      end_date: project.end_date || "",
+      owner_id: project.owner?.id?.toString() || "",
+    });
+    setIsEditOpen(true);
+  };
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateMutation.mutate(editFormData);
+  };
+
+  const handleOpenDelete = (project: Project) => {
+    setSelectedProject(project);
+    setIsDeleteOpen(true);
+  };
+
+  const handleDelete = () => {
+    if (selectedProject) {
+      deleteMutation.mutate(selectedProject.id);
+    }
   };
 
   const generateKey = (name: string) => {
@@ -271,6 +428,59 @@ export default function ProjectsPage() {
                     </SelectContent>
                   </Select>
                 </div>
+
+                <Separator className="my-2" />
+
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label className="text-right">Start Date</Label>
+                  <div className="col-span-3">
+                    <DatePicker
+                      value={formData.start_date ? parseApiDate(formData.start_date) : undefined}
+                      onChange={(date) =>
+                        setFormData({
+                          ...formData,
+                          start_date: date ? toApiDate(date) : "",
+                        })
+                      }
+                      placeholder="Select start date"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label className="text-right">End Date</Label>
+                  <div className="col-span-3">
+                    <DatePicker
+                      value={formData.end_date ? parseApiDate(formData.end_date) : undefined}
+                      onChange={(date) =>
+                        setFormData({
+                          ...formData,
+                          end_date: date ? toApiDate(date) : "",
+                        })
+                      }
+                      placeholder="Select end date"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label className="text-right">Owner</Label>
+                  <Select
+                    value={formData.owner_id}
+                    onValueChange={(value) =>
+                      setFormData({ ...formData, owner_id: value })
+                    }
+                  >
+                    <SelectTrigger className="col-span-3">
+                      <SelectValue placeholder="Select owner" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {users?.map((user) => (
+                        <SelectItem key={user.id} value={String(user.id)}>
+                          {user.first_name} {user.last_name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <DialogFooter>
                 <Button
@@ -288,6 +498,194 @@ export default function ProjectsPage() {
           </DialogContent>
         </Dialog>
       </div>
+
+      <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+        <DialogContent>
+          <form onSubmit={handleEditSubmit}>
+            <DialogHeader>
+              <DialogTitle>Edit Project</DialogTitle>
+              <DialogDescription>
+                Update your project details
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-4 py-4">
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label htmlFor="edit-name" className="text-right">
+                  Name
+                </Label>
+                <Input
+                  id="edit-name"
+                  value={editFormData.name}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, name: e.target.value })
+                  }
+                  className="col-span-3"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label htmlFor="edit-description" className="text-right">
+                  Description
+                </Label>
+                <Textarea
+                  id="edit-description"
+                  value={editFormData.description}
+                  onChange={(e) =>
+                    setEditFormData({
+                      ...editFormData,
+                      description: e.target.value,
+                    })
+                  }
+                  className="col-span-3"
+                />
+              </div>
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label className="text-right">Status</Label>
+                <Select
+                  value={editFormData.status}
+                  onValueChange={(value) =>
+                    setEditFormData({ ...editFormData, status: value })
+                  }
+                >
+                  <SelectTrigger className="col-span-3">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="planning">Planning</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="on_hold">On Hold</SelectItem>
+                    <SelectItem value="completed">Completed</SelectItem>
+                    <SelectItem value="cancelled">Cancelled</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label className="text-right">Priority</Label>
+                <Select
+                  value={editFormData.priority}
+                  onValueChange={(value) =>
+                    setEditFormData({ ...editFormData, priority: value })
+                  }
+                >
+                  <SelectTrigger className="col-span-3">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="low">Low</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="high">High</SelectItem>
+                    <SelectItem value="critical">Critical</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label className="text-right">Visibility</Label>
+                <Select
+                  value={editFormData.visibility}
+                  onValueChange={(value) =>
+                    setEditFormData({ ...editFormData, visibility: value })
+                  }
+                >
+                  <SelectTrigger className="col-span-3">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="private">Private</SelectItem>
+                    <SelectItem value="team">Team</SelectItem>
+                    <SelectItem value="company">Company</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <Separator className="my-2" />
+
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label className="text-right">Start Date</Label>
+                <div className="col-span-3">
+                  <DatePicker
+                    value={editFormData.start_date ? parseApiDate(editFormData.start_date) : undefined}
+                    onChange={(date) =>
+                      setEditFormData({
+                        ...editFormData,
+                        start_date: date ? toApiDate(date) : "",
+                      })
+                    }
+                    placeholder="Select start date"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label className="text-right">End Date</Label>
+                <div className="col-span-3">
+                  <DatePicker
+                    value={editFormData.end_date ? parseApiDate(editFormData.end_date) : undefined}
+                    onChange={(date) =>
+                      setEditFormData({
+                        ...editFormData,
+                        end_date: date ? toApiDate(date) : "",
+                      })
+                    }
+                    placeholder="Select end date"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label className="text-right">Owner</Label>
+                <Select
+                  value={editFormData.owner_id}
+                  onValueChange={(value) =>
+                    setEditFormData({ ...editFormData, owner_id: value })
+                  }
+                >
+                  <SelectTrigger className="col-span-3">
+                    <SelectValue placeholder="Select owner" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {users?.map((user) => (
+                      <SelectItem key={user.id} value={String(user.id)}>
+                        {user.first_name} {user.last_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsEditOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={updateMutation.isPending}>
+                {updateMutation.isPending ? "Saving..." : "Save Changes"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Project</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete "{selectedProject?.name}"? This action cannot be undone.
+              All tasks associated with this project will also be deleted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteMutation.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <div className="flex items-center gap-4">
         <div className="relative flex-1 max-w-sm">
@@ -324,12 +722,12 @@ export default function ProjectsPage() {
                       >
                         <CardTitle className="text-lg">{project.name}</CardTitle>
                       </Link>
-                      <CardDescription className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 mt-1">
                         <Badge variant="outline">{project.key}</Badge>
                         <Badge variant={statusColors[project.status]}>
                           {project.status.replace("_", " ")}
                         </Badge>
-                      </CardDescription>
+                      </div>
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -343,8 +741,13 @@ export default function ProjectsPage() {
                             View Details
                           </Link>
                         </DropdownMenuItem>
-                        <DropdownMenuItem>Edit</DropdownMenuItem>
-                        <DropdownMenuItem className="text-destructive">
+                        <DropdownMenuItem onClick={() => handleOpenEdit(project)}>
+                          Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="text-destructive"
+                          onClick={() => handleOpenDelete(project)}
+                        >
                           Delete
                         </DropdownMenuItem>
                       </DropdownMenuContent>
